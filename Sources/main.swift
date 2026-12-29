@@ -69,15 +69,16 @@ final class History: ObservableObject {
         let pb = NSPasteboard.general
         pb.clearContents()
         pb.setString(clip.text, forType: .string)
-        lastChange = pb.changeCount // our own copy: don't add it again
-        if let i = items.firstIndex(of: clip) { let c = items.remove(at: i); items.insert(c, at: 0) } // keeps its original time
-        save()
-        copiedID = clip.id
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in if self?.copiedID == clip.id { self?.copiedID = nil } }
+        lastChange = pb.changeCount // our own copy: don't add it again; the item stays where it is
+        withAnimation(.spring(response: 0.25, dampingFraction: 0.7)) { copiedID = clip.id }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in if self?.copiedID == clip.id { withAnimation(.easeOut(duration: 0.3)) { self?.copiedID = nil } } }
     }
 
     func togglePin(_ clip: Clip) { if let i = items.firstIndex(of: clip) { items[i].pinned.toggle(); save() } }
-    func delete(_ clip: Clip) { items.removeAll { $0.id == clip.id }; save() }
+    func delete(_ clip: Clip) {
+        withAnimation(.spring(response: 0.5, dampingFraction: 0.78)) { items.removeAll { $0.id == clip.id } }
+        save()
+    }
     func clearUnpinned() { items.removeAll { !$0.pinned }; save() }
 }
 
@@ -92,6 +93,29 @@ func stamp(_ d: Date) -> String {
 
 // MARK: - Panel UI (Liquid Glass on macOS 26, frosted material before that)
 
+/// Removal effect: blurs, shrinks, drifts right and fades, like it evaporates.
+struct Dissolve: ViewModifier {
+    var p: Double
+    func body(content: Content) -> some View {
+        content
+            .blur(radius: 10 * p)
+            .scaleEffect(1 - 0.35 * p, anchor: .center)
+            .offset(x: 70 * p, y: -6 * p)
+            .rotation3DEffect(.degrees(12 * p), axis: (x: 0, y: 1, z: 0))
+            .opacity(1 - p)
+            .brightness(0.25 * p)
+    }
+}
+
+/// Small horizontal shake.
+struct Shake: GeometryEffect {
+    var amount: CGFloat
+    var animatableData: CGFloat { get { amount } set { amount = newValue } }
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        ProjectionTransform(CGAffineTransform(translationX: 5 * sin(amount * .pi * 4), y: 0))
+    }
+}
+
 /// Coloured glass capsule that keeps its colour even when the panel isn't the active window.
 struct TintedGlass: ButtonStyle {
     var color: Color
@@ -99,7 +123,8 @@ struct TintedGlass: ButtonStyle {
         let label = configuration.label.foregroundStyle(.white).padding(.horizontal, 10).padding(.vertical, 5)
         Group {
             if #available(macOS 26, *) {
-                label.glassEffect(.regular.tint(color.opacity(0.85)).interactive(), in: .capsule)
+                label.background(Capsule().fill(color.opacity(0.75)))
+                    .glassEffect(.regular.tint(color.opacity(0.6)).interactive(), in: .capsule)
             } else {
                 label.background(Capsule().fill(color.gradient))
             }
@@ -133,6 +158,7 @@ struct ClipRow: View {
     let index: Int
     @ObservedObject var history: History
     @State private var hover = false
+    @State private var dying = false   // the short "about to go" moment before the row dissolves
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
@@ -153,7 +179,7 @@ struct ClipRow: View {
                 if hover || clip.pinned {
                     iconButton(clip.pinned ? "pin.slash" : "pin", help: clip.pinned ? "Unpin" : "Pin (never removed)") { history.togglePin(clip) }
                 }
-                if hover { iconButton("trash", help: "Delete") { history.delete(clip) } }
+                if hover { iconButton("trash", help: "Delete") { vanish() } }
                 Button { history.copy(clip) } label: {
                     Label(history.copiedID == clip.id ? "Copied" : "Copy", systemImage: history.copiedID == clip.id ? "checkmark" : "doc.on.doc")
                         .font(.system(size: 11.5, weight: .semibold)).labelStyle(.titleAndIcon).frame(minWidth: 62)
@@ -169,7 +195,19 @@ struct ClipRow: View {
         .animation(.easeOut(duration: 0.15), value: hover)
         .contentShape(Rectangle())
         .onHover { hover = $0 }
-        .onTapGesture(count: 2) { history.copy(clip) }
+        // delete: the card flushes red, shrinks a touch and shakes, then dissolves away
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.red.opacity(dying ? 0.35 : 0)).allowsHitTesting(false))
+        .scaleEffect(dying ? 0.96 : 1)
+        .modifier(Shake(amount: dying ? 1 : 0))
+        .transition(.asymmetric(
+            insertion: .move(edge: .top).combined(with: .opacity),
+            removal: .modifier(active: Dissolve(p: 1), identity: Dissolve(p: 0))))
+    }
+
+    private func vanish() {
+        guard !dying else { return }
+        withAnimation(.easeOut(duration: 0.22)) { dying = true }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.24) { history.delete(clip) }
     }
 
     private func iconButton(_ name: String, help: String, action: @escaping () -> Void) -> some View {

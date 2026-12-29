@@ -5,9 +5,9 @@ A tiny clipboard history for the macOS menu bar, like Windows' Win+V.
 - Keeps your **last 20 copied texts**. Older ones are deleted automatically. Pinned items are never deleted.
 - **⌘B** or **⌘⇧V** (or click the menu bar icon) opens a small panel at the **top right** of the screen.
 - About 5 items are visible at a time; the rest scroll. Search box at the top.
-- **Copy** puts an item back on the clipboard. The panel **stays open** after copying.
+- **Copy** puts an item back on the clipboard; it turns green and stays where it is. The panel **stays open** after copying.
 - **–** (or Esc, or the shortcut again) minimizes it.
-- ⌘1–⌘9 copy item 1–9. Hover an item to **pin** or **delete** it. "…" → Clear all (keeps pinned) / Quit.
+- ⌘1–⌘9 copy item 1–9. Hover an item to **pin** or **delete** it (deleted cards flash red, shake and dissolve). "…" → Clear all (keeps pinned) / Quit.
 - Skips anything password managers mark as concealed.
 - Liquid Glass look on macOS 26 (frosted glass on older macOS). Each item shows the time it was copied.
 - Text only. History is a small JSON file in `~/Library/Application Support/Mac Clipboard/`. The app is about 400 KB and needs no permissions.
