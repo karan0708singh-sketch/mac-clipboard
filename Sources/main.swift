@@ -336,7 +336,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }, 1, &spec, Unmanaged.passUnretained(self).toOpaque(), nil)
         let id = EventHotKeyID(signature: OSType(0x4D43_4C50), id: 1) // 'MCLP'
         RegisterEventHotKey(UInt32(kVK_ANSI_V), UInt32(cmdKey | shiftKey), id, GetApplicationEventTarget(), 0, &hotKey)
-        // ⌘B too, as Karan asked. Note: while this app runs, ⌘B no longer reaches other apps (e.g. Bold).
+        // ⌘B too. Note: while this app runs, ⌘B no longer reaches other apps (e.g. Bold).
         let id2 = EventHotKeyID(signature: OSType(0x4D43_4C50), id: 2)
         RegisterEventHotKey(UInt32(kVK_ANSI_B), UInt32(cmdKey), id2, GetApplicationEventTarget(), 0, &hotKey2)
     }
