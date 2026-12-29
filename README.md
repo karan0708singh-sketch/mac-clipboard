@@ -9,6 +9,7 @@ A tiny clipboard history for the macOS menu bar, like Windows' Win+V.
 - **–** (or Esc, or the shortcut again) minimizes it.
 - ⌘1–⌘9 copy item 1–9. Hover an item to **pin** or **delete** it. "…" → Clear all (keeps pinned) / Quit.
 - Skips anything password managers mark as concealed.
+- Liquid Glass look on macOS 26 (frosted glass on older macOS). Each item shows the time it was copied.
 - Text only. History is a small JSON file in `~/Library/Application Support/Mac Clipboard/`. The app is about 400 KB and needs no permissions.
 
 ## Build and install

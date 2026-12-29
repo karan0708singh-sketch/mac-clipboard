@@ -70,7 +70,7 @@ final class History: ObservableObject {
         pb.clearContents()
         pb.setString(clip.text, forType: .string)
         lastChange = pb.changeCount // our own copy: don't add it again
-        if let i = items.firstIndex(of: clip) { var c = items.remove(at: i); c.date = Date(); items.insert(c, at: 0) }
+        if let i = items.firstIndex(of: clip) { let c = items.remove(at: i); items.insert(c, at: 0) } // keeps its original time
         save()
         copiedID = clip.id
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in if self?.copiedID == clip.id { self?.copiedID = nil } }
@@ -81,7 +81,52 @@ final class History: ObservableObject {
     func clearUnpinned() { items.removeAll { !$0.pinned }; save() }
 }
 
-// MARK: - Panel UI
+/// The moment it was copied, fixed (no running timer): "3:06 PM", "Yesterday 3:06 PM", "28 Dec, 3:06 PM".
+func stamp(_ d: Date) -> String {
+    let cal = Calendar.current, time = d.formatted(date: .omitted, time: .shortened)
+    if cal.isDateInToday(d) { return time }
+    if cal.isDateInYesterday(d) { return "Yesterday \(time)" }
+    let f = DateFormatter(); f.dateFormat = cal.isDate(d, equalTo: Date(), toGranularity: .year) ? "d MMM" : "d MMM yyyy"
+    return "\(f.string(from: d)), \(time)"
+}
+
+// MARK: - Panel UI (Liquid Glass on macOS 26, frosted material before that)
+
+/// Coloured glass capsule that keeps its colour even when the panel isn't the active window.
+struct TintedGlass: ButtonStyle {
+    var color: Color
+    func makeBody(configuration: Configuration) -> some View {
+        let label = configuration.label.foregroundStyle(.white).padding(.horizontal, 10).padding(.vertical, 5)
+        Group {
+            if #available(macOS 26, *) {
+                label.glassEffect(.regular.tint(color.opacity(0.85)).interactive(), in: .capsule)
+            } else {
+                label.background(Capsule().fill(color.gradient))
+            }
+        }
+        .scaleEffect(configuration.isPressed ? 0.94 : 1)
+        .animation(.spring(duration: 0.2), value: configuration.isPressed)
+    }
+}
+
+extension View {
+    @ViewBuilder func glassPanel(_ r: CGFloat) -> some View {
+        if #available(macOS 26, *) { self.glassEffect(.regular, in: .rect(cornerRadius: r)) }
+        else { self.background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: r)) }
+    }
+    @ViewBuilder func glassCapsule() -> some View {
+        if #available(macOS 26, *) { self.glassEffect(.regular.interactive(), in: .capsule) }
+        else { self.background(.thinMaterial, in: Capsule()) }
+    }
+    @ViewBuilder func glassButton(prominent: Bool = false) -> some View {
+        if #available(macOS 26, *) {
+            if prominent { self.buttonStyle(.glassProminent) } else { self.buttonStyle(.glass) }
+        } else {
+            if prominent { self.buttonStyle(.borderedProminent) } else { self.buttonStyle(.bordered) }
+        }
+    }
+}
+
 
 struct ClipRow: View {
     let clip: Clip
@@ -100,7 +145,7 @@ struct ClipRow: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 HStack(spacing: 6) {
                     if clip.pinned { Image(systemName: "pin.fill").font(.system(size: 9)).foregroundStyle(.secondary) }
-                    Text(clip.date, style: .relative).font(.system(size: 10.5)).foregroundStyle(.secondary)
+                    Text(stamp(clip.date)).font(.system(size: 10.5)).foregroundStyle(.secondary)
                     Text("· \(clip.text.count) chars").font(.system(size: 10.5)).foregroundStyle(.tertiary)
                 }
             }
@@ -109,23 +154,27 @@ struct ClipRow: View {
                     iconButton(clip.pinned ? "pin.slash" : "pin", help: clip.pinned ? "Unpin" : "Pin (never removed)") { history.togglePin(clip) }
                 }
                 if hover { iconButton("trash", help: "Delete") { history.delete(clip) } }
-                Button(history.copiedID == clip.id ? "Copied" : "Copy") { history.copy(clip) }
-                    .buttonStyle(.borderedProminent).controlSize(.small)
-                    .tint(history.copiedID == clip.id ? .green : .accentColor)
-                    .frame(minWidth: 58)
+                Button { history.copy(clip) } label: {
+                    Label(history.copiedID == clip.id ? "Copied" : "Copy", systemImage: history.copiedID == clip.id ? "checkmark" : "doc.on.doc")
+                        .font(.system(size: 11.5, weight: .semibold)).labelStyle(.titleAndIcon).frame(minWidth: 62)
+                }
+                .focusable(false).buttonStyle(TintedGlass(color: history.copiedID == clip.id ? .green : .blue))
             }
         }
-        .padding(.horizontal, 10).padding(.vertical, 8)
-        .frame(height: 56)
-        .background(RoundedRectangle(cornerRadius: 8).fill(hover ? Color.primary.opacity(0.06) : .clear))
+        .padding(.horizontal, 12).padding(.vertical, 9)
+        .frame(height: 58)
+        // frosted card: light fill + hairline highlight, brighter on hover
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(hover ? 0.16 : 0.07)))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.white.opacity(hover ? 0.35 : 0.18), lineWidth: 0.7))
+        .animation(.easeOut(duration: 0.15), value: hover)
         .contentShape(Rectangle())
         .onHover { hover = $0 }
         .onTapGesture(count: 2) { history.copy(clip) }
     }
 
     private func iconButton(_ name: String, help: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: name).font(.system(size: 11)).frame(width: 22, height: 22) }
-            .buttonStyle(.borderless).help(help)
+        Button(action: action) { Image(systemName: name).font(.system(size: 10.5, weight: .medium)).frame(width: 16, height: 16) }
+            .glassButton().controlSize(.small).buttonBorderShape(.circle).focusable(false).help(help)
     }
 }
 
@@ -142,48 +191,50 @@ struct PanelView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 6) {
-                Image(systemName: "doc.on.clipboard").foregroundStyle(.secondary)
-                Text("Mac Clipboard").font(.system(size: 13, weight: .semibold))
-                Text("\(history.items.count)/\(maxItems)").font(.system(size: 11)).foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                Image(systemName: "doc.on.clipboard.fill").font(.system(size: 13)).foregroundStyle(.blue.gradient)
+                Text("Mac Clipboard").font(.system(size: 14, weight: .semibold, design: .rounded))
+                Text("\(history.items.count)/\(maxItems)").font(.system(size: 10.5, weight: .medium, design: .rounded)).foregroundStyle(.secondary)
+                    .padding(.horizontal, 7).padding(.vertical, 2).glassCapsule()
                 Spacer()
                 Menu {
                     Button("Clear all (keeps pinned)") { history.clearUnpinned() }
                     Divider()
                     Button("Quit Mac Clipboard") { quit() }
-                } label: { Image(systemName: "ellipsis.circle") }
-                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("More")
-                Button(action: minimize) { Image(systemName: "minus").font(.system(size: 12, weight: .semibold)).frame(width: 22, height: 22) }
-                    .buttonStyle(.borderless).help("Minimize (Esc)")
+                } label: { Image(systemName: "ellipsis").font(.system(size: 12, weight: .semibold)).frame(width: 18, height: 18) }
+                    .menuStyle(.button).glassButton().buttonBorderShape(.circle).menuIndicator(.hidden).focusable(false).fixedSize().help("More")
+                Button(action: minimize) { Image(systemName: "minus").font(.system(size: 12, weight: .bold)).frame(width: 18, height: 18) }
+                    .glassButton().buttonBorderShape(.circle).focusable(false).help("Minimize (Esc)")
             }
-            .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 8)
+            .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 10)
 
-            TextField("Search", text: $query)
-                .textFieldStyle(.roundedBorder).controlSize(.small)
-                .padding(.horizontal, 12).padding(.bottom, 6)
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(.secondary)
+                TextField("Search", text: $query).textFieldStyle(.plain).font(.system(size: 12.5))
+            }
+            .padding(.horizontal, 12).padding(.vertical, 7).glassCapsule()
+            .padding(.horizontal, 14).padding(.bottom, 8)
 
-            Divider()
             if shown.isEmpty {
                 Text(history.items.isEmpty ? "Copy something — it shows up here." : "No match.")
                     .font(.system(size: 12)).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
-                    LazyVStack(spacing: 2) {
+                    LazyVStack(spacing: 6) {
                         ForEach(Array(shown.enumerated()), id: \.element.id) { i, clip in
                             ClipRow(clip: clip, index: i, history: history)
                         }
-                    }.padding(6)
-                }
+                    }.padding(.horizontal, 10).padding(.vertical, 4)
+                }.scrollIndicators(.never)
             }
-            Divider()
             Text("⌘B or ⌘⇧V open/close · ⌘1–9 copy · Esc minimizes")
-                .font(.system(size: 10)).foregroundStyle(.tertiary).padding(.vertical, 5)
+                .font(.system(size: 10, design: .rounded)).foregroundStyle(.secondary).padding(.vertical, 7)
         }
         // 5 rows visible, the rest scrolls
-        .frame(width: 360, height: 10 + 30 + 30 + 5 * 58 + 12 + 22)
-        .background(.regularMaterial)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .frame(width: 370, height: 12 + 32 + 10 + 30 + 8 + 5 * 64 + 8 + 26)
+        .glassPanel(26)
+        .padding(10) // room for the glass edge and shadow
         .background(KeyCatcher(onKey: { key in
             if let n = Int(key), n >= 1, n <= min(9, shown.count) { history.copy(shown[n - 1]); return true }
             return false
@@ -238,7 +289,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.level = .floating
         panel.backgroundColor = .clear
         panel.isOpaque = false
-        panel.hasShadow = true
+        panel.hasShadow = false // the glass draws its own edge; a window shadow would show a square outline
         panel.hidesOnDeactivate = false // stays open after you copy and switch apps
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         registerHotKey()
