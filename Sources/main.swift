@@ -1,5 +1,5 @@
 // Mac Clipboard — a tiny clipboard history for the macOS menu bar.
-// Keeps your last 20 copied texts. ⌘⇧V (or the menu bar icon) opens a small panel at the top right.
+// Keeps your last 20 copied texts. ⌘B or ⌘⇧V (or the menu bar icon) opens a small panel at the top right.
 // The panel stays open after you copy an item; it only hides when you press Minimize, Esc or the shortcut again.
 
 import AppKit
@@ -177,7 +177,7 @@ struct PanelView: View {
                 }
             }
             Divider()
-            Text("⌘⇧V open/close · ⌘1–9 copy · Esc minimizes")
+            Text("⌘B or ⌘⇧V open/close · ⌘1–9 copy · Esc minimizes")
                 .font(.system(size: 10)).foregroundStyle(.tertiary).padding(.vertical, 5)
         }
         // 5 rows visible, the rest scrolls
@@ -221,6 +221,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var status: NSStatusItem!
     var panel: ClipPanel!
     var hotKey: EventHotKeyRef?
+    var hotKey2: EventHotKeyRef?
 
     func applicationDidFinishLaunching(_ n: Notification) {
         status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -249,7 +250,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func statusClicked() {
         if NSApp.currentEvent?.type == .rightMouseUp {
             let m = NSMenu()
-            m.addItem(withTitle: "Open (⌘⇧V)", action: #selector(showPanel), keyEquivalent: "").target = self
+            m.addItem(withTitle: "Open (⌘B)", action: #selector(showPanel), keyEquivalent: "").target = self
             m.addItem(.separator())
             m.addItem(withTitle: "Quit Mac Clipboard", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
             status.menu = m
@@ -274,7 +275,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func hidePanel() { panel.orderOut(nil) }
 
-    // ⌘⇧V, system-wide. Carbon hot keys need no extra permission.
+    // ⌘⇧V and ⌘B, system-wide. Carbon hot keys need no extra permission.
     func registerHotKey() {
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
         InstallEventHandler(GetApplicationEventTarget(), { _, _, ctx in
@@ -284,6 +285,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }, 1, &spec, Unmanaged.passUnretained(self).toOpaque(), nil)
         let id = EventHotKeyID(signature: OSType(0x4D43_4C50), id: 1) // 'MCLP'
         RegisterEventHotKey(UInt32(kVK_ANSI_V), UInt32(cmdKey | shiftKey), id, GetApplicationEventTarget(), 0, &hotKey)
+        // ⌘B too, as Karan asked. Note: while this app runs, ⌘B no longer reaches other apps (e.g. Bold).
+        let id2 = EventHotKeyID(signature: OSType(0x4D43_4C50), id: 2)
+        RegisterEventHotKey(UInt32(kVK_ANSI_B), UInt32(cmdKey), id2, GetApplicationEventTarget(), 0, &hotKey2)
     }
 }
 
